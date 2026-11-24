@@ -19,8 +19,8 @@ Phase 0 核对本地环境、固定版本的上游源码和主要接口。Phase 
 ## Phase 1 的实施步骤
 
 1. 用已验证的 `python` 建立项目 venv，安装固定版本并记录解析后的依赖。用虚拟环境的解释器执行后续步骤，检查 `pip check` 和上游模块导入。
-2. 在加载上游前设置项目内配置目录。记录模型标识、Base URL 配置入口、超时与预算。以提供方的环境变量传入 API Key，`.env.example` 使用占位值。上游轨迹会序列化 `model_kwargs`，所以该字典只保留非敏感配置。见 [LiteLLM 模型适配器](https://github.com/SWE-agent/mini-swe-agent/blob/v2.4.6/src/minisweagent/models/litellm_model.py#L23-L64) 和 [模型配置序列化](https://github.com/SWE-agent/mini-swe-agent/blob/v2.4.6/src/minisweagent/models/litellm_model.py#L142-L150)。
-3. 对接 `DefaultAgent` 和轨迹保存。用脚本化模型消息及 Mock 环境验证一次工具调用、观察反馈、正常退出和异常退出。确保输出有任务 ID 和模型、执行后端两个标记。
+2. 在加载上游前设置项目内配置目录。记录模型标识、Base URL 配置入口、超时与预算。以提供方的环境变量传入 API Key，`.env.example` 使用占位值。上游轨迹会序列化 `model_kwargs`，所以该字典只保留非敏感配置。见 [LiteLLM 模型适配器](https://github.com/SWE-agent/mini-swe-agent/blob/v2.4.6/src/minisweagent/models/litellm_model.py#L27-L74) 和 [模型配置序列化](https://github.com/SWE-agent/mini-swe-agent/blob/v2.4.6/src/minisweagent/models/litellm_model.py#L156-L164)。
+3. 对接 `DefaultAgent` 和轨迹保存。复用上游 `DeterministicToolcallModel`，配合 Mock 环境验证一次工具调用、观察反馈、正常退出和异常退出。输出任务 ID、模型来源和执行后端，并标记模拟用量。见 [上游测试模型](https://github.com/SWE-agent/mini-swe-agent/blob/v2.4.6/src/minisweagent/models/test_models.py#L160-L201)。
 4. 在临时 Python 仓库演示预定义文件修改、差异和轨迹。先记录测试基线，再用专用测试执行器运行经过审查的 fixture。模型生成文件的真实执行需经过对应审查或使用隔离后端。
 5. 有可用凭据后验证一次真实模型调用，检查所选模型、LiteLLM 适配和工具调用返回字段。再将真实模型与受控执行后端组合，在专用副本验证一次文件修改及对应 Git 差异。记录模型来源、执行后端、审查范围和用量。成本查询失败时记录未知，有模型定价数据后再计算。凭据、网络或模型协议阻塞时，保留已通过的 Mock 证据和待验证项。
 

@@ -24,3 +24,22 @@
 - 检查 5 份 Markdown 的 UTF-8 编码、标题、代码块闭合、空白及 19 处本地文档链接，全部通过。
 - Phase 0 的验证范围是文档、源码和环境探针。Python 虚拟环境、依赖安装、pytest 执行和真实模型调用属于 Phase 1。模型提供方与工具调用兼容性待有凭据后验证。
 - 当前课程要求依据工作区的初稿整理，官方评分细则和课程提交说明待取得。
+
+### 固定版本源码复核
+
+- 从 GitHub codeload 下载两个固定提交的源码归档，核对 mini-SWE-agent ZIP 注释和 OpenHands tar 归档 PAX 中的提交号。源码副本位于工作区的 `upstream-source/`。
+- 对照本地文件修正源码引用的行号。Phase 1 的 Mock 使用 mini-SWE-agent 随包提供的 `DeterministicToolcallModel`。OpenHands 的 `TaskTrackerTool` 工厂依赖 `ConversationState`，已在依赖分析中补充其状态、动作与持久化接口。
+
+## 2026-11-24 · Phase 1 基础环境与 mini-SWE-agent 接入
+
+- 在 Windows x64 的 Python 3.11.1 虚拟环境安装 `mini-swe-agent==2.4.6`、LiteLLM `1.110.3` 和 pytest `9.2.0`。`requirements-win-py311.lock` 记录 88 个官方 PyPI wheel 的解析版本和 SHA-256。验证 `pip check`、无网络锁文件检查和三个上游类的导入。
+- 新增 Python 包配置、模型设置、最小适配器、受控示例和 pytest 验证。适配器接收独立执行后端，复用 Agent 循环和确定性工具调用模型，记录退出状态和用量，并在保存轨迹前遮盖凭据。
+- Windows 平台使用普通 wheel 安装，避开 Python 3.11 以系统码页读取 editable `.pth` 时的中文路径错误。沙箱构建使用项目内的短临时目录。示例 Git 命令启用长路径，解决默认 pytest 临时目录下的对象写入问题。
+
+| 验证 | 结果 |
+| --- | --- |
+| 项目 pytest | `5 passed`。覆盖受控闭环、异常轨迹和凭据遮盖、拒绝未知操作、模型配置和缺失密钥。 |
+| Mock 演示 | 上游确定性模型两次工具调用，`Submitted`。税额示例修改前 2 项测试中 1 项预期失败，修改后 2 项通过。保存轨迹、Git 差异和验收证据。 |
+| DashScope 真实模型演示 | 使用 `dashscope/qwen3-coder-flash` 与北京接口。两次模型请求返回两次工具调用，`Submitted`，独立复测 2 项通过。输入 791 Token、输出 50 Token，共 841 Token，LiteLLM 估算 0.0003123 美元。 |
+
+两种演示都在单独的 Git 示例副本中触发同一项预审查修改。运行证据分别留在 `.repodev/demo/` 和 `.repodev/demo-live/`，包含 `evidence.json`、`changes.patch` 和 `trajectory.json`。Phase 2 接下来实现多步骤计划、任务状态与仓库规范读取。

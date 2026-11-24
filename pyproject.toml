@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=65", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "repodev-agent"
+version = "0.1.0"
+description = "A software development assistant built on mini-SWE-agent"
+requires-python = ">=3.11"
+dependencies = [
+    "mini-swe-agent==2.4.6",
+    "python-dotenv>=1.0,<2",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8,<10"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

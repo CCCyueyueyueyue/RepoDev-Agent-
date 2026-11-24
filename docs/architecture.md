@@ -32,7 +32,7 @@ flowchart TD
 | Reflection | 汇总测试失败、相关差异和未达成的验收条件。向下一轮 Agent 提供聚焦的修复任务。默认最多追加三轮，且每轮都受整个任务的时间、工具调用和模型用量预算约束。 |
 | 报告与历史 | 记录任务 ID、输入、后端、模型、退出状态、每轮证据、Git 差异、轨迹、Token、成本、工具调用和耗时。凭据只出现在模型调用配置中，报告写入前检查敏感字段。 |
 
-适配器与各模块以任务 ID 串联。每轮新建 `DefaultAgent`，因为 `run()` 会重置消息，但实例仍保存计数、模板变量和起始时间。任务总预算由工作流累计。上游 `output_path` 设为 `None`，适配器用 `save(None)` 获取轨迹并检查敏感字段后保存。下一轮从同一工作副本读取前序修改。测试未通过而预算用尽时输出失败结果、最后一次测试和现有差异。模型退出、测试状态和最终任务状态分别记录。见 [Agent 执行](https://github.com/SWE-agent/mini-swe-agent/blob/v2.4.6/src/minisweagent/agents/default.py#L80-L116) 和 [轨迹保存](https://github.com/SWE-agent/mini-swe-agent/blob/v2.4.6/src/minisweagent/agents/default.py#L147-L177)。
+适配器与各模块以任务 ID 串联。每轮新建 `DefaultAgent`，因为 `run()` 会重置消息，但实例仍保存计数、模板变量和起始时间。任务总预算由工作流累计。上游 `output_path` 设为 `None`，适配器用 `save(None)` 获取轨迹并检查敏感字段后保存。下一轮从同一工作副本读取前序修改。测试未通过而预算用尽时输出失败结果、最后一次测试和现有差异。模型退出、测试状态和最终任务状态分别记录。见 [Agent 执行](https://github.com/SWE-agent/mini-swe-agent/blob/v2.4.6/src/minisweagent/agents/default.py#L88-L124) 和 [轨迹保存](https://github.com/SWE-agent/mini-swe-agent/blob/v2.4.6/src/minisweagent/agents/default.py#L159-L190)。
 
 ## Windows 首期执行策略
 
@@ -40,7 +40,7 @@ flowchart TD
 2. Windows 默认运行脚本化 Mock 模型和 Mock 环境，可先验证 Agent 的运行、工具观察、轨迹、失败处理和退出映射。代码改动示例使用专用临时项目副本和预定义文件操作，覆盖中文路径、输出和用例内容。报告标注 `mock`。
 3. 获得模型凭据后，先单独验证模型响应是否符合上游工具调用协议。真实模型与 Mock 执行环境组合验证时，单独标注模型和执行后端，Mock 观察保持可追溯。遇到不支持的操作即返回明确的拒绝或失败，不伪造执行结果。
 4. 对已审查的自有小项目，用已定位的 Python 和 Git 可执行文件运行固定参数列表，设置工作目录、超时和最小所需环境。任何来自模型的未审查脚本和测试文件都先留作待审核产物。项目目录与参数校验只能约束应用自身的入口，宿主机执行 Python 测试时仍依赖对测试代码和源代码的审查。
-5. 后期将未知项目与外部评测迁入容器。复用上游容器后端，验证工作区范围、资源、超时和网络限制，容器环境与模型密钥分离。上游 `cleanup()` 使用 POSIX shell 语法，Phase 7 优先在现有 Ubuntu/Docker 环境验证容器启动、命令执行和回收。以实际容器配置和验证结果作为启用依据。见 [DockerEnvironment 源码](https://github.com/SWE-agent/mini-swe-agent/blob/v2.4.6/src/minisweagent/environments/docker.py#L69-L151)。
+5. 后期将未知项目与外部评测迁入容器。复用上游容器后端，验证工作区范围、资源、超时和网络限制，容器环境与模型密钥分离。上游 `cleanup()` 使用 POSIX shell 语法，Phase 7 优先在现有 Ubuntu/Docker 环境验证容器启动、命令执行和回收。以实际容器配置和验证结果作为启用依据。见 [DockerEnvironment 源码](https://github.com/SWE-agent/mini-swe-agent/blob/v2.4.6/src/minisweagent/environments/docker.py#L74-L157)。
 
 本机 `subprocess.run(..., shell=True)` 探针解析到 `cmd.exe`，固定参数的 `shell=False` 探针成功。Git for Windows 自带 Bash 5.2.26，在 Codex 沙箱内出现 MSYS 权限错误，沙箱外的 `--version` 检查成功。上游 `LocalEnvironment` 使用 `shell=True` 并继承宿主机环境，Windows 超时分支只结束启动的子进程，因此 Windows 首期采用 Mock 和受控验证。Git Bash 的版本检查只验证二进制能启动。详见 [本机验证记录](development_log.md) 和 [固定版本的 LocalEnvironment](https://github.com/SWE-agent/mini-swe-agent/blob/v2.4.6/src/minisweagent/environments/local.py)。
 
