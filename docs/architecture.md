@@ -24,8 +24,8 @@ flowchart TD
 | 模块 | 职责与边界 |
 | --- | --- |
 | CLI 与工作流 | 解析仓库路径、任务内容、模式和配置。统一安排规划、Agent 执行、验证、反思和报告。既有 Agent 的内部工具调用循环由上游维护。 |
-| 规划与任务状态 | 保存验收条件和带 ID 的任务步骤，按证据更新 `pending`、`in_progress`、`completed`、`failed` 或 `skipped`。从普通 Python 数据结构开始，参考 OpenHands 的任务列表设计。 |
-| 仓库上下文 | 从工作区中读取实际存在且适用于任务的 README、项目规范和测试配置，附上来源路径与长度上限。阶段间保留计划、Git 变更和失败摘要。 |
+| 规划与任务状态 | Phase 2 从用户需求提取条目，生成仓库上下文、测试基线、实施和验收四步。`TaskTracker` 在单次运行的 `task.json` 中保存计划和状态历史，按证据更新 `pending`、`in_progress`、`completed`、`failed` 或 `skipped`。 |
+| 仓库上下文 | Phase 2 优先读取仓库根目录的 `AGENTS.md`、`CONTRIBUTING.md`、测试配置和 README。渲染内容有长度上限，`context.json` 记录保留文本、来源及截断状态。执行时把仓库资料作为 Agent 的参考输入。 |
 | Agent 适配器 | 通过固定版本的 `DefaultAgent(model, env, **agent_config)` 与 `run(task, **kwargs)` 接入。用 `save(None)` 获取上游轨迹。适配上游成功、限制、错误等退出信息，工作流依据独立验收决定任务结果。 |
 | 执行后端 | 提供与上游 `Environment.execute(action)` 相符的入口。首期注入脚本化 Mock 环境，后续复用 `DockerEnvironment`。宿主机受控测试由单独的测试执行器负责。 |
 | 测试生成、执行与解析 | 将需求验收条件或 Bug 复现证据交给 Agent 生成 pytest 用例，审查后纳入候选修改。建立测试基线，执行允许的 pytest 命令并保存退出码、耗时和摘要。可用 JUnit XML 提取收集数量、失败与跳过情况，测试未收集、超时和环境错误单独记录。留存独立验收结果及其来源。 |
@@ -33,6 +33,8 @@ flowchart TD
 | 报告与历史 | 记录任务 ID、输入、后端、模型、退出状态、每轮证据、Git 差异、轨迹、Token、成本、工具调用和耗时。凭据只出现在模型调用配置中，报告写入前检查敏感字段。 |
 
 适配器与各模块以任务 ID 串联。每轮新建 `DefaultAgent`，因为 `run()` 会重置消息，但实例仍保存计数、模板变量和起始时间。任务总预算由工作流累计。上游 `output_path` 设为 `None`，适配器用 `save(None)` 获取轨迹并检查敏感字段后保存。下一轮从同一工作副本读取前序修改。测试未通过而预算用尽时输出失败结果、最后一次测试和现有差异。模型退出、测试状态和最终任务状态分别记录。见 [Agent 执行](https://github.com/SWE-agent/mini-swe-agent/blob/v2.4.6/src/minisweagent/agents/default.py#L88-L124) 和 [轨迹保存](https://github.com/SWE-agent/mini-swe-agent/blob/v2.4.6/src/minisweagent/agents/default.py#L159-L190)。
+
+Phase 2 的 `--plan-only` 根据显式需求条目和分隔符生成确定性草案。每次演示分配一个任务 ID，贯穿计划、上下文、轨迹和验收证据。任务记录支持重新读取和查看历史，状态由该次运行的工作流单独写入。运行因异常中止时保留已完成步骤和失败原因，对未进入的步骤标记 `skipped`。
 
 ## Windows 首期执行策略
 

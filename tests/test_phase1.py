@@ -6,6 +6,7 @@ import pytest
 from repodev.agent.miniswe_adapter import build_mock_model, run_agent
 from repodev.config import LiveModelSettings
 from repodev.demo import BASELINE_CODE, ControlledExampleEnvironment, run_demo
+from repodev.tracking.task_tracker import TaskTracker
 
 
 def test_demo_edits_and_verifies_fixture(tmp_path):
@@ -20,6 +21,14 @@ def test_demo_edits_and_verifies_fixture(tmp_path):
     assert trajectory["repodev"]["usage"]["simulated"]
     assert trajectory["repodev"]["usage"]["tool_calls"] == 2
     assert any(message["role"] == "tool" for message in trajectory["messages"])
+    task = TaskTracker.load(Path(result["task_path"])).snapshot()
+    context = json.loads(Path(result["context_path"]).read_text(encoding="utf-8"))
+    assert task["task_id"] == context["task_id"] == trajectory["repodev"]["task_id"] == result["task_id"]
+    assert [step["id"] for step in task["steps"]] == ["review_context", "establish_baseline", "implement", "verify"]
+    assert all(step["status"] == "completed" for step in task["steps"])
+    assert [event["to_status"] for event in task["history"]] == ["in_progress", "completed"] * 4
+    assert {source["path"] for source in context["repository_context"]["sources"]} == {"AGENTS.md", "README.md"}
+    assert "Use integer cents" in trajectory["messages"][1]["content"]
 
 
 def test_adapter_retains_failure_and_redacts_provider_key(tmp_path, monkeypatch):

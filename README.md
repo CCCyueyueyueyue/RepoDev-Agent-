@@ -1,6 +1,6 @@
 # RepoDev-Agent
 
-面向 Python 项目的软件开发助手。本阶段接入 mini-SWE-agent `2.4.6`，提供可在 Windows 上运行的受控演示。演示先记录一项税额计算测试的失败，由 Agent 触发预先审查的单文件修改，再运行两项独立测试并保存证据。
+面向 Python 项目的软件开发助手，执行引擎为 mini-SWE-agent `2.4.6`。Windows 受控演示从税额计算需求生成计划，读取项目规范，记录修复前测试，再由 Agent 触发预先审查的单文件修改并运行独立验收。
 
 ## Windows 开发环境
 
@@ -32,7 +32,20 @@ $env:TMP = $repoBuildTemp
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-默认使用上游确定性工具调用模型。每次运行在 `.repodev/demo/` 下创建独立副本，留下 `evidence.json`、`trajectory.json` 和 `changes.patch`。演示的两种操作只对这个副本生效，轨迹标记模型来源及模拟用量。
+默认使用上游确定性工具调用模型。每次运行在 `.repodev/demo/` 下创建独立副本，演示操作只在该副本生效。
+
+| 产物 | 内容 |
+| --- | --- |
+| `task.json` | 计划、每步当前状态、时间和变更证据。 |
+| `context.json` | 需求项和从仓库根目录读取的指导文件、测试设置及截断标记。 |
+| `evidence.json`、`changes.patch` | 独立测试结果、验收条件和实际 Git 差异。 |
+| `trajectory.json` | Agent 工具操作、工具反馈、退出状态、模型来源和用量。 |
+
+可以单独为多步骤需求生成草案。该命令输出需求清单和有序阶段，适用于在运行前核对范围。
+
+```powershell
+.\.venv\Scripts\python.exe -m repodev.demo --plan-only "增加 CSV 导出；支持中文；为正常和异常输入补充测试"
+```
 
 真实模型可使用相同的受控副本。复制 `.env.example` 为 `.env`，按所选服务配置 `REPODEV_MODEL` 和对应环境变量。默认 `dashscope/qwen3-coder-flash` 读取 `DASHSCOPE_API_KEY`。`REPODEV_API_BASE` 可设为对应地域或工作空间的服务地址。[DashScope 模型与工具调用](https://help.aliyun.com/zh/model-studio/text-generation-model) · [接口与地域](https://help.aliyun.com/zh/model-studio/compatibility-of-openai-with-dashscope)
 

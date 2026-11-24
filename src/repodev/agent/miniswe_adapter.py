@@ -91,12 +91,13 @@ def run_agent(
     model_source: str,
     execution_backend: str,
     trajectory_path: Path,
+    task_id: str | None = None,
 ) -> AgentResult:
     """Use the upstream loop with an explicitly supplied execution backend."""
     prepare_upstream()
     from minisweagent.agents.default import DefaultAgent
 
-    task_id = uuid4().hex
+    task_id = task_id or uuid4().hex
     agent = DefaultAgent(
         model,
         environment,

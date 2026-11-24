@@ -43,3 +43,17 @@
 | DashScope 真实模型演示 | 使用 `dashscope/qwen3-coder-flash` 与北京接口。两次模型请求返回两次工具调用，`Submitted`，独立复测 2 项通过。输入 791 Token、输出 50 Token，共 841 Token，LiteLLM 估算 0.0003123 美元。 |
 
 两种演示都在单独的 Git 示例副本中触发同一项预审查修改。运行证据分别留在 `.repodev/demo/` 和 `.repodev/demo-live/`，包含 `evidence.json`、`changes.patch` 和 `trajectory.json`。Phase 2 接下来实现多步骤计划、任务状态与仓库规范读取。
+
+## 2026-11-24 · Phase 2 任务规划、状态和仓库上下文
+
+- 增加确定性规划入口 `--plan-only`。已用包含 CSV 导出、中文支持和测试的需求验证，保留 3 个需求项并生成仓库规范、测试基线、实施、验收 4 个有序步骤。
+- 根据 OpenHands 的任务列表和持久化设计实现本地 `TaskTracker`。每步保存状态、UTC 时间和证据，记录可重新加载。Windows 使用同目录重命名创建任务记录，解决工作区沙箱拒绝硬链接的问题。没有新增 Python 依赖。
+- 增加有长度上限的仓库上下文读取。保存根目录指导文件和测试配置的来源与截断标记，并将演示仓库的指导文件与 README 交给同一个 mini-SWE-agent。`task.json`、`context.json`、`trajectory.json` 和验收报告共用任务 ID。
+
+| 验证 | 结果 |
+| --- | --- |
+| 项目 pytest 和依赖检查 | `18 passed`，`pip check` 通过。Windows 沙箱的路径重定向用例以模拟路径解析覆盖。 |
+| 任务中止 | 模拟配置失败后，前两步保留 `completed`，实施标记 `failed`，验收标记 `skipped`。 |
+| 安装后的 Mock 演示 | 4 步完成，持久化 8 次状态转换。Agent 两次工具调用后提交，修改前 1 项预期失败，修改后 2 项独立测试通过，保存 Git 差异。 |
+
+完整验证产物位于 `.repodev/phase2-demo/calculator-4vhlzhou/`。Phase 3 将把当前计划、上下文和状态记录用于需求驱动的开发流程。
