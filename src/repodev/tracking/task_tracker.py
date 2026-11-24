@@ -2,7 +2,8 @@
 
 import json
 import os
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from copy import deepcopy
 from datetime import UTC, datetime
 from pathlib import Path
@@ -12,7 +13,7 @@ from typing import Any
 
 _TRANSITIONS = {
     "pending": {"in_progress", "skipped"},
-    "in_progress": {"completed", "failed"},
+    "in_progress": {"completed", "failed", "skipped"},
     "completed": set(),
     "failed": set(),
     "skipped": set(),
@@ -85,6 +86,19 @@ class TaskTracker:
         })
         self._save(record)
         self._record = record
+
+    @contextmanager
+    def step(self, step_id: str) -> Iterator[None]:
+        """Record the start of a step and preserve the plan if it raises."""
+        self.update(step_id, "in_progress")
+        try:
+            yield
+        except Exception as error:
+            self.update(step_id, "failed", evidence=type(error).__name__)
+            for step in self.snapshot()["steps"]:
+                if step["status"] == "pending":
+                    self.update(step["id"], "skipped", evidence=f"Stopped after {step_id} failed.")
+            raise
 
     def _save(self, record: dict[str, Any], *, create: bool = False) -> None:
         self._path.parent.mkdir(parents=True, exist_ok=True)

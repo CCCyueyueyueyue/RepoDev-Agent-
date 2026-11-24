@@ -61,22 +61,25 @@ def build_mock_model(commands: tuple[str, ...]) -> "Model":
     return DeterministicToolcallModel(outputs=outputs, cost_per_call=0.0)
 
 
-def build_live_model(settings: LiveModelSettings) -> "Model":
+def build_live_model(settings: LiveModelSettings, *, max_tokens: int = 512, file_tools: bool = False) -> "Model":
     """Let LiteLLM read its provider's credential from the environment."""
     prepare_upstream()
     os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
-    from minisweagent.models.litellm_model import LitellmModel
+    if file_tools:
+        from repodev.agent.development_model import DevelopmentToolModel as ModelClass
+    else:
+        from minisweagent.models.litellm_model import LitellmModel as ModelClass
 
     model_kwargs = {
         "timeout": settings.timeout_seconds,
         "num_retries": 0,
-        "max_tokens": 512,
+        "max_tokens": max_tokens,
     }
     if settings.api_base:
         model_kwargs["api_base"] = settings.api_base
     if settings.model_name.startswith("dashscope/"):
         model_kwargs["parallel_tool_calls"] = False
-    return LitellmModel(
+    return ModelClass(
         model_name=settings.model_name,
         model_kwargs=model_kwargs,
         cost_tracking="ignore_errors",
@@ -92,6 +95,7 @@ def run_agent(
     execution_backend: str,
     trajectory_path: Path,
     task_id: str | None = None,
+    step_limit: int = 5,
 ) -> AgentResult:
     """Use the upstream loop with an explicitly supplied execution backend."""
     prepare_upstream()
@@ -106,7 +110,7 @@ def run_agent(
             "Read each tool result before continuing and use the specified finish operation to submit."
         ),
         instance_template="{{ task }}",
-        step_limit=5,
+        step_limit=step_limit,
         cost_limit=0.25,
         wall_time_limit_seconds=120,
         output_path=None,

@@ -2,13 +2,9 @@
 
 import argparse
 import json
-import os
-import shutil
 import subprocess
 import sys
 import tempfile
-from collections.abc import Iterator
-from contextlib import contextmanager
 from pathlib import Path
 from uuid import uuid4
 
@@ -20,6 +16,7 @@ from repodev.agent.miniswe_adapter import (
 )
 from repodev.config import ConfigurationError, LiveModelSettings
 from repodev.context.manager import collect_context
+from repodev.execution.local import git_command, initialize_git, process_environment, run_command
 from repodev.planning.task_planner import create_plan
 from repodev.tracking.task_tracker import TaskTracker
 
@@ -93,9 +90,7 @@ class ControlledExampleEnvironment:
 def run_demo(output_dir: Path, *, live: bool = False) -> dict:
     """Run the fixture and return the same acceptance evidence written to disk."""
     prepare_upstream()
-    git_executable = shutil.which("git")
-    if git_executable is None:
-        raise RuntimeError("Git is required for the fixture diff.")
+    git = git_command()
 
     output_dir.mkdir(parents=True, exist_ok=True)
     run_dir = Path(tempfile.mkdtemp(prefix="calculator-", dir=output_dir.resolve()))
@@ -106,7 +101,7 @@ def run_demo(output_dir: Path, *, live: bool = False) -> dict:
     tracker = TaskTracker.create(task_path, task_id=task_id, request=plan.request, steps=plan.steps)
 
     context_path = run_dir / "context.json"
-    with _tracking_step(tracker, "review_context"):
+    with tracker.step("review_context"):
         repo.mkdir()
         (repo / "calculator.py").write_text(BASELINE_CODE, encoding="utf-8", newline="\n")
         (repo / "test_calculator.py").write_text(ACCEPTANCE_TEST, encoding="utf-8", newline="\n")
@@ -120,23 +115,12 @@ def run_demo(output_dir: Path, *, live: bool = False) -> dict:
         })
     tracker.update("review_context", "completed", evidence="context.json")
 
-    env = {
-        key: os.environ[key]
-        for key in ("SystemRoot", "WINDIR", "SystemDrive", "ComSpec", "TEMP", "TMP", "PATH")
-        if key in os.environ
-    }
-    env.update({"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_TERMINAL_PROMPT": "0"})
-    git = [git_executable, "--no-pager", "-c", "core.autocrlf=false", "-c", "core.longpaths=true"]
+    env = process_environment()
     tests = [sys.executable, "-I", "-B", "-X", "utf8", "-m", "unittest", "discover", "-s", ".", "-v"]
 
-    with _tracking_step(tracker, "establish_baseline"):
-        _run(git + ["init", "-q", "--template=", "--initial-branch=main"], repo, env, check=True)
-        _run(git + ["add", "--", "calculator.py", "test_calculator.py", "AGENTS.md", "README.md"], repo, env, check=True)
-        _run(git + [
-            "-c", "user.name=RepoDev-Agent Demo", "-c", "user.email=repodev-demo@example.invalid",
-            "commit", "-qm", "Initialize reviewed calculator fixture",
-        ], repo, env, check=True)
-        baseline = _run(tests, repo, env)
+    with tracker.step("establish_baseline"):
+        initialize_git(repo, ("calculator.py", "test_calculator.py", "AGENTS.md", "README.md"), git, env)
+        baseline = run_command(tests, repo, env)
         expected_failure = (
             baseline.returncode == 1
             and "FAIL: test_applies_tax" in baseline.stdout
@@ -146,7 +130,7 @@ def run_demo(output_dir: Path, *, live: bool = False) -> dict:
             raise RuntimeError(f"Unexpected fixture baseline (exit code {baseline.returncode}).")
     tracker.update("establish_baseline", "completed", evidence="One expected calculator test failure.")
 
-    with _tracking_step(tracker, "implement"):
+    with tracker.step("implement"):
         if live:
             settings = LiveModelSettings.from_env()
             model = build_live_model(settings)
@@ -171,10 +155,10 @@ def run_demo(output_dir: Path, *, live: bool = False) -> dict:
         evidence=f"Agent exit {result.exit_status}; see trajectory.json.",
     )
 
-    with _tracking_step(tracker, "verify"):
-        verification = _run(tests, repo, env)
-        diff = _run(git + ["diff", "--no-ext-diff", "--no-textconv", "--no-color", "HEAD"], repo, env, check=True)
-        status = _run(git + ["status", "--porcelain", "--untracked-files=all"], repo, env, check=True)
+    with tracker.step("verify"):
+        verification = run_command(tests, repo, env)
+        diff = run_command(git + ["diff", "--no-ext-diff", "--no-textconv", "--no-color", "HEAD"], repo, env, check=True)
+        status = run_command(git + ["status", "--porcelain", "--untracked-files=all"], repo, env, check=True)
         diff_path = run_dir / "changes.patch"
         diff_path.write_text(diff.stdout, encoding="utf-8", newline="\n")
         checks = {
@@ -212,36 +196,8 @@ def run_demo(output_dir: Path, *, live: bool = False) -> dict:
     return evidence
 
 
-@contextmanager
-def _tracking_step(tracker: TaskTracker, step_id: str) -> Iterator[None]:
-    tracker.update(step_id, "in_progress")
-    try:
-        yield
-    except Exception as error:
-        tracker.update(step_id, "failed", evidence=type(error).__name__)
-        for step in tracker.snapshot()["steps"]:
-            if step["status"] == "pending":
-                tracker.update(step["id"], "skipped", evidence=f"Stopped after {step_id} failed.")
-        raise
-
-
 def _write_json(path: Path, payload: dict) -> None:
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-
-
-def _run(args: list[str], cwd: Path, env: dict[str, str], *, check: bool = False) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        args,
-        cwd=cwd,
-        env=env,
-        shell=False,
-        check=check,
-        timeout=15,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        encoding="utf-8",
-        errors="replace",
-    )
 
 
 def main() -> int:

@@ -1,6 +1,6 @@
 # RepoDev-Agent
 
-面向 Python 项目的软件开发助手，执行引擎为 mini-SWE-agent `2.4.6`。Windows 受控演示从税额计算需求生成计划，读取项目规范，记录修复前测试，再由 Agent 触发预先审查的单文件修改并运行独立验收。
+面向 Python 项目的软件开发助手，执行引擎为 mini-SWE-agent `2.4.6`。需求驱动开发可以生成需求简报、验收条件、测试任务和候选补丁，在独立工作副本中保存代码、Git 差异和执行证据。
 
 ## Windows 开发环境
 
@@ -25,7 +25,24 @@ $env:TEMP = $repoBuildTemp
 $env:TMP = $repoBuildTemp
 ```
 
-## 运行演示
+## 需求驱动开发
+
+在 `RepoDev-Agent` 目录运行内置的中文 CSV 导出示例。
+
+```powershell
+.\.venv\Scripts\python.exe -m repodev.workflow.develop
+.\.venv\Scripts\python.exe -m repodev.workflow.develop --live
+```
+
+默认复用上游确定性模型验证预审查补丁。真实模型通过专用的文件工具查阅和修改副本，产生需要审查的候选。`.repodev/develop/` 中的运行目录包含 `requirements.json`、`task.json`、`context.json`、`baseline.json`、`changes.patch`、`trajectory.json` 和 `evidence.json`。状态 `verified` 表示独立测试通过，`candidate` 表示补丁已生成并等待审查。
+
+也可以给专用测试项目指定需求和可操作的 Python 文件。`--edit-file` 可重复指定修改或创建的相对路径，`--read-file` 可增加只读源码。所选文件和限定长度的仓库规范可供真实模型读取。原项目的文件保留在原目录，候选写入运行目录下的 `project/`。
+
+```powershell
+.\.venv\Scripts\python.exe -m repodev.workflow.develop --live --repo .\example-copy --task "为用户增加 CSV 导出" --edit-file users.py
+```
+
+## 任务跟踪演示
 
 ```powershell
 .\.venv\Scripts\python.exe -m repodev.demo
