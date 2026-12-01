@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "repodev-agent"
 version = "0.1.0"
-description = "A software development assistant built on mini-SWE-agent"
+description = "A requirements-driven development assistant for Python repositories"
 requires-python = ">=3.11"
 dependencies = [
     "mini-swe-agent==2.4.6",

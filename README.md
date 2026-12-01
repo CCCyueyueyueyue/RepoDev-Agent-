@@ -1,6 +1,6 @@
 # RepoDev-Agent
 
-面向 Python 项目的软件开发助手，执行引擎为 mini-SWE-agent `2.4.6`。需求驱动开发可以生成需求简报、验收条件、测试任务和候选补丁，在独立工作副本中保存代码、Git 差异和执行证据。
+RepoDev-Agent 是面向 Python 仓库的需求驱动开发助手。它从需求中整理验收条件和测试任务，读取仓库上下文，并在独立工作副本中生成候选补丁。运行记录包含任务状态、Git 差异、工具轨迹和验收证据。
 
 ## Windows 开发环境
 
@@ -34,7 +34,7 @@ $env:TMP = $repoBuildTemp
 .\.venv\Scripts\python.exe -m repodev.workflow.develop --live
 ```
 
-默认复用上游确定性模型验证预审查补丁。真实模型通过专用的文件工具查阅和修改副本，产生需要审查的候选。`.repodev/develop/` 中的运行目录包含 `requirements.json`、`task.json`、`context.json`、`baseline.json`、`changes.patch`、`trajectory.json` 和 `evidence.json`。状态 `verified` 表示独立测试通过，`candidate` 表示补丁已生成并等待审查。
+默认使用确定性模型验证预先审查的补丁。真实模型通过专用的文件工具查阅和修改副本，产生需要审查的候选。`.repodev/develop/` 中的运行目录包含 `requirements.json`、`task.json`、`context.json`、`baseline.json`、`changes.patch`、`trajectory.json` 和 `evidence.json`。状态 `verified` 表示独立测试通过，`candidate` 表示补丁已生成并等待审查。
 
 也可以给专用测试项目指定需求和可操作的 Python 文件。`--edit-file` 可重复指定修改或创建的相对路径，`--read-file` 可增加只读源码。所选文件和限定长度的仓库规范可供真实模型读取。原项目的文件保留在原目录，候选写入运行目录下的 `project/`。
 
@@ -49,7 +49,7 @@ $env:TMP = $repoBuildTemp
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-默认使用上游确定性工具调用模型。每次运行在 `.repodev/demo/` 下创建独立副本，演示操作只在该副本生效。
+默认使用确定性工具调用模型。每次运行在 `.repodev/demo/` 下创建独立副本，演示操作只在该副本生效。
 
 | 产物 | 内容 |
 | --- | --- |
@@ -74,8 +74,8 @@ $env:TMP = $repoBuildTemp
 
 ## 项目文档
 
-- [源码调研](docs/research.md)
 - [技术架构](docs/architecture.md)
 - [开发计划](docs/development_plan.md)
-- [依赖分析](docs/dependency_analysis.md)
 - [开发日志](docs/development_log.md)
+- [依赖版本与许可证](docs/dependency_analysis.md)
+- [第三方接口调研](docs/research.md)

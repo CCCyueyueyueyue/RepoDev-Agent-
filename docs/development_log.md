@@ -17,7 +17,7 @@
 
 ### 文档与依赖
 
-- [源码调研](research.md) 记录 mini-SWE-agent 的固定版本、实际接口、配置和 Windows 限制。
+- [源码调研](research.md) 记录执行依赖的固定版本、实际接口、配置和 Windows 限制。
 - [依赖分析](dependency_analysis.md) 记录版本、许可证、OpenHands 源码对应关系和复用决策。
 - [技术架构](architecture.md) 给出 Agent、执行、测试、反思和报告的边界，明确 Windows 首期与后续容器评测的证据要求。
 - [开发计划](development_plan.md) 列出 Phase 0–8 的验收、课程要求追踪和小样本对照实验。
@@ -28,9 +28,9 @@
 ### 固定版本源码复核
 
 - 从 GitHub codeload 下载两个固定提交的源码归档，核对 mini-SWE-agent ZIP 注释和 OpenHands tar 归档 PAX 中的提交号。源码副本位于工作区的 `upstream-source/`。
-- 对照本地文件修正源码引用的行号。Phase 1 的 Mock 使用 mini-SWE-agent 随包提供的 `DeterministicToolcallModel`。OpenHands 的 `TaskTrackerTool` 工厂依赖 `ConversationState`，已在依赖分析中补充其状态、动作与持久化接口。
+- 对照本地文件修正源码引用的行号。Phase 1 的 Mock 使用随执行依赖提供的 `DeterministicToolcallModel`。OpenHands 的 `TaskTrackerTool` 工厂依赖 `ConversationState`，已在依赖分析中补充其状态、动作与持久化接口。
 
-## 2026-11-24 · Phase 1 基础环境与 mini-SWE-agent 接入
+## 2026-11-24 · Phase 1 基础环境与执行适配
 
 - 在 Windows x64 的 Python 3.11.1 虚拟环境安装 `mini-swe-agent==2.4.6`、LiteLLM `1.110.3` 和 pytest `9.2.0`。`requirements-win-py311.lock` 记录 88 个官方 PyPI wheel 的解析版本和 SHA-256。验证 `pip check`、无网络锁文件检查和三个上游类的导入。
 - 新增 Python 包配置、模型设置、最小适配器、受控示例和 pytest 验证。适配器接收独立执行后端，复用 Agent 循环和确定性工具调用模型，记录退出状态和用量，并在保存轨迹前遮盖凭据。
@@ -48,7 +48,7 @@
 
 - 增加确定性规划入口 `--plan-only`。已用包含 CSV 导出、中文支持和测试的需求验证，保留 3 个需求项并生成仓库规范、测试基线、实施、验收 4 个有序步骤。
 - 根据 OpenHands 的任务列表和持久化设计实现本地 `TaskTracker`。每步保存状态、UTC 时间和证据，记录可重新加载。Windows 使用同目录重命名创建任务记录，解决工作区沙箱拒绝硬链接的问题。没有新增 Python 依赖。
-- 增加有长度上限的仓库上下文读取。保存根目录指导文件和测试配置的来源与截断标记，并将演示仓库的指导文件与 README 交给同一个 mini-SWE-agent。`task.json`、`context.json`、`trajectory.json` 和验收报告共用任务 ID。
+- 增加有长度上限的仓库上下文读取。保存根目录指导文件和测试配置的来源与截断标记，并将演示仓库的指导文件与 README 作为执行输入。`task.json`、`context.json`、`trajectory.json` 和验收报告共用任务 ID。
 
 | 验证 | 结果 |
 | --- | --- |
@@ -60,7 +60,7 @@
 
 ## 2026-11-25 · Phase 3 需求驱动开发
 
-- 实现 `repodev.workflow.develop`，复用计划、仓库上下文、状态跟踪和 mini-SWE-agent 执行循环。生成需求简报、验收条件和测试任务，按明确范围构建 Git 工作副本并交付候选补丁。内置示例给用户管理模块增加 `export_users_csv`。
+- 实现 `repodev.workflow.develop`，串联计划、仓库上下文、状态跟踪和执行适配器。生成需求简报、验收条件和测试任务，按明确范围构建 Git 工作副本并交付候选补丁。内置示例给用户管理模块增加 `export_users_csv`。
 - 首次真实调用因上游默认 Bash 工具与受控文件后端不匹配而达到步数上限，后端拒绝了所有 shell 命令。经适配后向模型注册四个专用文件工具，并继续复用上游 LiteLLM 的消息、重试和成本接口。LiteLLM `1.110.3` 已在锁文件中，本阶段仅将它列为显式应用依赖。
 - 自选 Python 项目的准备和修改只发生在独立工作副本。新生成的候选留待审查，内置示例仅执行预审查内容或与显式审查摘要匹配的候选。自动生成测试源码与通用 pytest 运行属于 Phase 4。
 
