@@ -1,5 +1,4 @@
 import json
-from types import SimpleNamespace
 
 import pytest
 
@@ -9,37 +8,72 @@ from repodev.config import LiveModelSettings
 
 def test_development_model_registers_and_normalizes_file_tools(monkeypatch):
     model = build_live_model(LiveModelSettings("dashscope/qwen3-coder-flash"), file_tools=True)
-    from repodev.agent import development_model
+    requests = _stub_completion(monkeypatch, "write_file", '{"path":"users.py","content":"test = 1"}')
 
-    response = _response("write_file", '{"path":"users.py","content":"test = 1"}')
+    result = model.query([{"role": "user", "content": "Add the function."}])
 
-    def fake_completion(**kwargs):
-        assert {tool["function"]["name"] for tool in kwargs["tools"]} == {
-            "list_files", "read_file", "write_file", "submit_patch",
-        }
-        assert kwargs["model"] == "dashscope/qwen3-coder-flash"
-        return response
-
-    monkeypatch.setattr(development_model.litellm, "completion", fake_completion)
-
-    result = model._query([{"role": "user", "content": "Add the function."}])
-    actions = model._parse_actions(result)
-
-    assert actions[0]["tool_call_id"] == "call-1"
-    assert json.loads(actions[0]["command"]) == {"op": "write", "path": "users.py", "content": "test = 1"}
+    assert {tool["function"]["name"] for tool in requests[0]["tools"]} == {
+        "list_files", "read_file", "write_file", "submit_patch",
+    }
+    assert requests[0]["model"] == "dashscope/qwen3-coder-flash"
+    action = result["extra"]["actions"][0]
+    assert action["tool_call_id"] == "call-1"
+    assert json.loads(action["command"]) == {"op": "write", "path": "users.py", "content": "test = 1"}
+    assert result["extra"]["cost"] == 0.01
 
 
-def test_development_model_rejects_unregistered_or_malformed_tools():
+def test_default_model_still_uses_bash_tool(monkeypatch):
+    model = build_live_model(LiveModelSettings("dashscope/qwen3-coder-flash"))
+    requests = _stub_completion(monkeypatch, "bash", '{"command":"pwd"}')
+
+    result = model.query([{"role": "user", "content": "Report the working directory."}])
+
+    assert [tool["function"]["name"] for tool in requests[0]["tools"]] == ["bash"]
+    assert result["extra"]["actions"] == [{"command": "pwd", "tool_call_id": "call-1"}]
+
+
+@pytest.mark.parametrize(("name", "arguments", "expected"), [
+    ("bash", '{"command":"ls"}', "registered file tools"),
+    ("submit_patch", '{"op":"write"}', "required by the selected file tool"),
+    (None, None, "stop: No tool calls found"),
+])
+def test_development_model_records_invalid_tool_responses(monkeypatch, name, arguments, expected):
     model = build_live_model(LiveModelSettings("dashscope/qwen3-coder-flash"), file_tools=True)
+    model.config.format_error_template = "{{ finish_reason }}: {{ error }}"
     from minisweagent.exceptions import FormatError
 
-    with pytest.raises(FormatError):
-        model._parse_actions(_response("bash", '{"command":"ls"}'))
-    with pytest.raises(FormatError):
-        model._parse_actions(_response("submit_patch", '{"op":"write"}'))
+    _stub_completion(monkeypatch, name, arguments)
+
+    with pytest.raises(FormatError) as caught:
+        model.query([{"role": "user", "content": "Inspect the approved files."}])
+
+    message = caught.value.messages[0]
+    assert expected in message["content"]
+    assert message["extra"]["cost"] == 0.01
+    assert message["extra"]["response"]["model"] == "qwen3-coder-flash"
 
 
-def _response(name, arguments):
-    function = SimpleNamespace(name=name, arguments=arguments)
-    call = SimpleNamespace(id="call-1", function=function)
-    return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(tool_calls=[call]))])
+def _stub_completion(monkeypatch, name, arguments):
+    from minisweagent.models.litellm_model import litellm
+
+    tools = [] if name is None else [{
+        "id": "call-1",
+        "type": "function",
+        "function": {"name": name, "arguments": arguments},
+    }]
+    response = litellm.ModelResponse(
+        model="qwen3-coder-flash",
+        choices=[{
+            "finish_reason": "tool_calls" if tools else "stop",
+            "message": {"role": "assistant", "tool_calls": tools},
+        }],
+    )
+    requests = []
+
+    def fake_completion(**kwargs):
+        requests.append(kwargs)
+        return response
+
+    monkeypatch.setattr(litellm, "completion", fake_completion)
+    monkeypatch.setattr(litellm.cost_calculator, "completion_cost", lambda response, *, model: 0.01)
+    return requests

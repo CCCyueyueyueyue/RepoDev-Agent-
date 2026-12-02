@@ -2,6 +2,8 @@
 
 RepoDev-Agent 是面向 Python 仓库的需求驱动开发助手。它从需求中整理验收条件和测试任务，读取仓库上下文，并在独立工作副本中生成候选补丁。运行记录包含任务状态、Git 差异、工具轨迹和验收证据。
 
+执行引擎源码位于 `src/minisweagent/`，和 `src/repodev/` 下的项目工作流一起打包。需求驱动模式通过源码中的工具扩展接口注册限定范围的文件操作。
+
 ## Windows 开发环境
 
 在 `RepoDev-Agent` 目录中使用 Python 3.11 和 Git。PowerShell 命令如下。
@@ -15,6 +17,13 @@ python -m venv .venv
 ```
 
 Python 3.11 在部分 Windows 中文路径下用系统码页读取 editable 安装的 `.pth` 文件。这里使用普通 wheel 安装。修改代码后可用 `pip install . --force-reinstall --no-deps --no-build-isolation` 更新虚拟环境中的程序。
+
+如果继续使用安装过 `mini-swe-agent` 发布包的旧虚拟环境，先卸载该发布包，再安装当前项目的 wheel，避免两个发行包写入同一个 `minisweagent` 模块目录。
+
+```powershell
+.\.venv\Scripts\python.exe -m pip uninstall mini-swe-agent
+.\.venv\Scripts\python.exe -m pip install . --force-reinstall --no-deps --no-build-isolation
+```
 
 如果构建时的临时路径过长，可在当前 PowerShell 会话中将构建临时目录设到项目内，再重试 `pip install .`。
 

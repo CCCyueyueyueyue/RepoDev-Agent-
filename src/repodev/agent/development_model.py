@@ -2,9 +2,7 @@
 
 import json
 
-import litellm
 from minisweagent.exceptions import FormatError
-from minisweagent.models.litellm_model import LitellmModel
 
 
 _PATH = {"type": "string", "description": "An approved repository-relative path, with forward slashes."}
@@ -36,39 +34,25 @@ DEVELOPMENT_TOOLS = [
 ]
 
 
-class DevelopmentToolModel(LitellmModel):
-    """Keep the upstream LiteLLM lifecycle and adapt its tool definitions and results."""
-
-    def _query(self, messages: list[dict[str, str]], **kwargs):
-        return litellm.completion(
-            model=self.config.model_name,
-            messages=messages,
-            tools=DEVELOPMENT_TOOLS,
-            **(self.config.model_kwargs | kwargs),
-        )
-
-    def _parse_actions(self, response) -> list[dict]:
-        calls = response.choices[0].message.tool_calls or []
-        if not calls:
-            return super()._parse_actions(response)
-
-        actions = []
-        for call in calls:
-            descriptor = _OPERATIONS.get(call.function.name)
-            if descriptor is None:
-                raise _format_error("Use one of the registered file tools.")
-            operation, _, fields = descriptor
-            try:
-                arguments = json.loads(call.function.arguments)
-            except (TypeError, ValueError, RecursionError):
-                raise _format_error("Supply a JSON object matching the file tool schema.") from None
-            if not isinstance(arguments, dict) or arguments.keys() != fields.keys():
-                raise _format_error("Supply exactly the fields required by the selected file tool.")
-            actions.append({
-                "command": json.dumps({"op": operation, **arguments}, ensure_ascii=False),
-                "tool_call_id": call.id,
-            })
-        return actions
+def parse_development_actions(calls: list) -> list[dict]:
+    """Translate provider tool calls into the scoped development backend's operations."""
+    actions = []
+    for call in calls:
+        descriptor = _OPERATIONS.get(call.function.name)
+        if descriptor is None:
+            raise _format_error("Use one of the registered file tools.")
+        operation, _, fields = descriptor
+        try:
+            arguments = json.loads(call.function.arguments)
+        except (TypeError, ValueError, RecursionError):
+            raise _format_error("Supply a JSON object matching the file tool schema.") from None
+        if not isinstance(arguments, dict) or arguments.keys() != fields.keys():
+            raise _format_error("Supply exactly the fields required by the selected file tool.")
+        actions.append({
+            "command": json.dumps({"op": operation, **arguments}, ensure_ascii=False),
+            "tool_call_id": call.id,
+        })
+    return actions
 
 
 def _format_error(message: str) -> FormatError:

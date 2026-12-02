@@ -1,17 +1,17 @@
 # Phase 0 依赖与组件分析
 
-核对日期为 2026-11-24。发布版本以 GitHub Releases 和 PyPI 为依据，组件位置以相应版本的实际源码为依据。
+初次核对日期为 2026-11-24。当前执行引擎源码随本项目打包，Windows 依赖锁文件记录安装所需的运行、测试和构建依赖。
 
 ## 版本与许可证
 
 | 项目 | 核对结果 | 首期决策 |
 | --- | --- | --- |
-| mini-SWE-agent | 最新稳定发布 `v2.4.6`，提交 `a83fcae82d2a08f0ee0c688f9d137b3566c097f8`，Python `>=3.10`，MIT。源码直接依赖 PyYAML、Jinja2、Pydantic 2、LiteLLM、Typer 和 `datasets` 等。见 [发布页](https://github.com/SWE-agent/mini-swe-agent/releases/tag/v2.4.6)、[PyPI](https://pypi.org/project/mini-swe-agent/2.4.6/)、[依赖声明](https://github.com/SWE-agent/mini-swe-agent/blob/v2.4.6/pyproject.toml) 和 [许可证](https://github.com/SWE-agent/mini-swe-agent/blob/v2.4.6/LICENSE.md)。 | Python 3.11 中安装精确的 `mini-swe-agent==2.4.6`，使用其 Python API，Phase 1 记录传递依赖解析和 `pip check` 结果。 |
+| mini-SWE-agent | 源码基线 `2.4.6`，Python `>=3.10`，MIT。源码直接依赖 PyYAML、Jinja2、Pydantic 2、LiteLLM、Typer 和 `datasets` 等。见 [执行引擎许可证](../src/minisweagent/LICENSE.md)。 | `RepoDev-Agent` 在 Python 3.11 中打包 `src/minisweagent/`，并通过源码接口配置文件工具。 |
 | OpenHands Software Agent SDK | 最新稳定发布 `v1.63.1`，提交 `722e5d403cf75d4e032b79296cfaf178f8678a93`，`openhands-sdk` 发布包要求 Python `>=3.12`。MIT。直接依赖包含 LiteLLM、Pydantic、FastMCP、ACP 及 Bash 语法解析组件。见 [发布页](https://github.com/OpenHands/software-agent-sdk/releases/tag/v1.63.1)、[PyPI](https://pypi.org/project/openhands-sdk/1.63.1/)、[依赖声明](https://github.com/OpenHands/software-agent-sdk/blob/v1.63.1/openhands-sdk/pyproject.toml) 和 [许可证](https://github.com/OpenHands/software-agent-sdk/blob/v1.63.1/LICENSE)。 | 本机 Python 3.11.1 低于发布要求。Phase 2 实现必要的轻量功能，参考 OpenHands 的组件边界和状态设计。 |
 
-mini-SWE-agent 的应用期依赖与 `dev`、`full` 等 extras 分开。Phase 1 从基础包和项目自身的 pytest 开始。传递依赖解算以 Python 3.11 的安装环境为准，上游顶层版本、解析版本和解释器版本一并记录。SWE-bench Harness 和其他评测依赖在 Phase 7 的隔离环境固定。见 [mini-SWE-agent 打包配置](https://github.com/SWE-agent/mini-swe-agent/blob/v2.4.6/pyproject.toml)。
+基础运行依赖与 pytest 一起记录在 Windows Python 3.11 锁文件中。SWE-bench Harness 和其他评测依赖在 Phase 7 的隔离环境固定。见 [项目打包配置](../pyproject.toml)。
 
-项目文档记录所用上游版本、许可证和来源。将来如复制或修改上游源码，保留对应版权及 MIT 许可声明并记录差异。本期保留源码引用。见 [mini-SWE-agent LICENSE](https://github.com/SWE-agent/mini-swe-agent/blob/v2.4.6/LICENSE.md) 与 [OpenHands LICENSE](https://github.com/OpenHands/software-agent-sdk/blob/v1.63.1/LICENSE)。
+执行引擎的版权和许可随源码打包，源码扩展通过 Git 变更记录追踪。见 [执行引擎许可证](../src/minisweagent/LICENSE.md)。
 
 ## OpenHands 组件与适配决策
 

@@ -2,6 +2,8 @@
 
 RepoDev-Agent 面向 Python 仓库，当前提供需求开发和任务跟踪演示。项目工作流负责需求规划、仓库上下文、任务状态、工作副本和结果验收。普通 Bug 修复、测试生成和反思流程列入后续阶段。见 [开发计划](development_plan.md)、[接口调研](research.md) 和 [依赖分析](dependency_analysis.md)。
 
+仓库直接维护 `src/minisweagent/` 下的执行引擎源码，和 `src/repodev/` 一起安装。文件工具的描述和参数转换从模型构造时传入，模型回复进入已有 Agent 执行循环，具体读写仍由受控后端处理。
+
 ## 工作流
 
 ```mermaid
@@ -23,10 +25,10 @@ flowchart TD
 
 | 模块 | 职责与边界 |
 | --- | --- |
-| CLI 与工作流 | 解析仓库路径、任务内容、模式和配置。统一安排规划、Agent 执行、验证、反思和报告。既有 Agent 的内部工具调用循环由上游维护。 |
+| CLI 与工作流 | 解析仓库路径、任务内容、模式和配置。统一安排规划、Agent 执行、验证、反思和报告。内部工具调用循环沿用引擎的 `DefaultAgent`。 |
 | 规划与任务状态 | Phase 2 从用户需求提取条目，生成仓库上下文、测试基线、实施和验收四步。`TaskTracker` 在单次运行的 `task.json` 中保存计划和状态历史，按证据更新 `pending`、`in_progress`、`completed`、`failed` 或 `skipped`。 |
 | 仓库上下文 | Phase 2 优先读取仓库根目录的 `AGENTS.md`、`CONTRIBUTING.md`、测试配置和 README。渲染内容有长度上限，`context.json` 记录保留文本、来源及截断状态。执行时把仓库资料作为 Agent 的参考输入。 |
-| Agent 适配器 | 通过固定版本的 `DefaultAgent(model, env, **agent_config)` 与 `run(task, **kwargs)` 接入。用 `save(None)` 获取上游轨迹。适配上游成功、限制、错误等退出信息，工作流依据独立验收决定任务结果。 |
+| Agent 适配器 | 从仓库内的执行引擎构造 `DefaultAgent(model, env, **agent_config)` 并执行 `run(task, **kwargs)`。用 `save(None)` 获取轨迹，记录提交、限制和错误等退出信息。工作流依据独立验收决定任务结果。 |
 | 执行后端 | 提供与上游 `Environment.execute(action)` 相符的入口。首期注入脚本化 Mock 环境，后续复用 `DockerEnvironment`。宿主机受控测试由单独的测试执行器负责。 |
 | 测试生成、执行与解析 | 将需求验收条件或 Bug 复现证据交给 Agent 生成 pytest 用例，审查后纳入候选修改。建立测试基线，执行允许的 pytest 命令并保存退出码、耗时和摘要。可用 JUnit XML 提取收集数量、失败与跳过情况，测试未收集、超时和环境错误单独记录。留存独立验收结果及其来源。 |
 | Reflection | 汇总测试失败、相关差异和未达成的验收条件。向下一轮 Agent 提供聚焦的修复任务。默认最多追加三轮，且每轮都受整个任务的时间、工具调用和模型用量预算约束。 |

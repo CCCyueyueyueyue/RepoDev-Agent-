@@ -70,3 +70,15 @@
 | 安装后的 Mock 开发流程 | 生成 5 项验收条件及 5 个测试任务。原项目 3 项功能测试预期失败，修改 `users.py` 后 4 项独立测试通过。产物位于 `.repodev/phase3-mock/develop-y12_c5ak/`。 |
 | DashScope 真实模型 | `qwen3-coder-flash` 使用列文件、读文件、写文件、提交共 4 次工具调用，只改动 `users.py`。共 4,202 Token，LiteLLM 估算 0.00117468 美元。产物位于 `.repodev/phase3-live/develop-28lfrku6/`。 |
 | 真实候选审查与复测 | 完整核对生成源码后，按该文件的 SHA-256 运行独立验收。中文、逗号和引号转义、空输入及既有行为 4 项均通过。原样补丁含行尾空格和缺少文件末尾换行，审查结果单独记在 `reviewed-verification.json`。 |
+
+## 2026-12-02 · 执行引擎源码重构
+
+- 导入 mini-SWE-agent `2.4.6` 的 74 个源码和资源文件，逐文件比对后提交基线 `8940716`。RepoDev-Agent 的 wheel 同时安装 `minisweagent` 和 `repodev`，包含引擎配置文件和随附许可证。锁文件去掉发布包条目，锁定剩余 87 项依赖。
+- 在仓库内的 `LitellmModel` 源码中增加工具定义和动作解析器接口。需求开发把四个专用文件工具交给这个接口。原有循环继续负责模型请求和工具反馈，项目继续保存任务状态、Git 差异和独立验收结果。
+- 当前 `.venv` 已安装源码版 wheel。在另建的干净虚拟环境按哈希安装锁定依赖，再安装同一个 wheel，确认 `minisweagent` 由 `repodev-agent` 发行包提供。
+
+| 验证 | 结果 |
+| --- | --- |
+| 项目 pytest 和依赖检查 | 干净环境 `38 passed`，两个环境的 `pip check` 均通过。 |
+| 安装后 CSV 演示 | 两个环境的演示均为 `verified`，干净环境产物位于 `.repodev/bundled-clean/develop-4k7g2w7e/`。 |
+| 新工具接口 | 使用离线供应商响应走通列表、读取、写入、提交四次调用，4 项独立验收通过。产物位于 `.repodev/tool-interface-offline/develop-jt5dv9zv/`。 |

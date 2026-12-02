@@ -56,8 +56,18 @@ class LitellmModel:
         KeyboardInterrupt,
     ]
 
-    def __init__(self, *, config_class: Callable = LitellmModelConfig, **kwargs):
+    def __init__(
+        self,
+        *,
+        config_class: Callable = LitellmModelConfig,
+        tools: list[dict] | None = None,
+        action_parser: Callable[[list], list[dict]] | None = None,
+        **kwargs,
+    ):
+        """Allow a workflow to register its own provider tools and action parser."""
         self.config = config_class(**kwargs)
+        self._tools = tools
+        self._action_parser = action_parser
         if self.config.litellm_model_registry and Path(self.config.litellm_model_registry).is_file():
             litellm.utils.register_model(json.loads(Path(self.config.litellm_model_registry).read_text()))
 
@@ -66,7 +76,7 @@ class LitellmModel:
             return litellm.completion(
                 model=self.config.model_name,
                 messages=messages,
-                tools=[BASH_TOOL],
+                tools=[BASH_TOOL] if self._tools is None else self._tools,
                 **(self.config.model_kwargs | kwargs),
             )
         except litellm.exceptions.AuthenticationError as e:
@@ -128,6 +138,8 @@ class LitellmModel:
     def _parse_actions(self, response) -> list[dict]:
         """Parse tool calls from the response. Raises FormatError if unknown tool."""
         tool_calls = response.choices[0].message.tool_calls or []
+        if tool_calls and self._action_parser is not None:
+            return self._action_parser(tool_calls)
         return parse_toolcall_actions(
             tool_calls,
             format_error_template=self.config.format_error_template,

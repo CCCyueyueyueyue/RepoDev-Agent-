@@ -65,10 +65,13 @@ def build_live_model(settings: LiveModelSettings, *, max_tokens: int = 512, file
     """Let LiteLLM read its provider's credential from the environment."""
     prepare_upstream()
     os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
+    from minisweagent.models.litellm_model import LitellmModel
+
+    tool_options = {}
     if file_tools:
-        from repodev.agent.development_model import DevelopmentToolModel as ModelClass
-    else:
-        from minisweagent.models.litellm_model import LitellmModel as ModelClass
+        from repodev.agent.development_model import DEVELOPMENT_TOOLS, parse_development_actions
+
+        tool_options = {"tools": DEVELOPMENT_TOOLS, "action_parser": parse_development_actions}
 
     model_kwargs = {
         "timeout": settings.timeout_seconds,
@@ -79,10 +82,11 @@ def build_live_model(settings: LiveModelSettings, *, max_tokens: int = 512, file
         model_kwargs["api_base"] = settings.api_base
     if settings.model_name.startswith("dashscope/"):
         model_kwargs["parallel_tool_calls"] = False
-    return ModelClass(
+    return LitellmModel(
         model_name=settings.model_name,
         model_kwargs=model_kwargs,
         cost_tracking="ignore_errors",
+        **tool_options,
     )
 
 
