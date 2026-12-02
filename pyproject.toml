@@ -8,9 +8,20 @@ version = "0.1.0"
 description = "A requirements-driven development assistant for Python repositories"
 requires-python = ">=3.11"
 dependencies = [
-    "mini-swe-agent==2.4.6",
+    "datasets",
+    "jinja2",
     "litellm>=1.75.5,!=1.82.7,!=1.82.8",
+    "openai!=1.100.0,!=1.100.1",
+    "platformdirs",
+    "prompt-toolkit",
+    "pydantic>=2.0",
     "python-dotenv>=1.0,<2",
+    "pyyaml",
+    "requests",
+    "rich",
+    "tenacity",
+    "textual",
+    "typer",
 ]
 
 [project.optional-dependencies]
@@ -18,6 +29,9 @@ test = ["pytest>=8,<10"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+minisweagent = ["config/**/*", "LICENSE.md"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
