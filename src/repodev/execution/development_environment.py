@@ -7,15 +7,20 @@ from pathlib import Path, PureWindowsPath
 from tempfile import NamedTemporaryFile
 from typing import NoReturn
 
+from repodev.execution.file_tools import (
+    FILE_OPERATION_FIELDS,
+    MAX_READ_LINES,
+    MAX_REPLACE_CHARS,
+    MAX_SEARCH_QUERY_CHARS,
+)
+
 
 MAX_FILE_BYTES = 64 * 1024
+MAX_SCOPED_FILE_BYTES = 256 * 1024
 _MAX_COMMAND_CHARS = MAX_FILE_BYTES * 6 + 1024
-_OP_FIELDS = {
-    "list": {"op"},
-    "read": {"op", "path"},
-    "write": {"op", "path", "content"},
-    "submit": {"op"},
-}
+_MAX_READ_OUTPUT_CHARS = 12_000
+_MAX_SEARCH_FILES = 256
+_MAX_SEARCH_RESULTS = 40
 
 
 def resolve_project_file(repo: Path, relative: str) -> Path:
@@ -57,10 +62,14 @@ def resolve_project_file(repo: Path, relative: str) -> Path:
 class DevelopmentEnvironment:
     """Expose only the listed file operations on a dedicated working copy."""
 
-    def __init__(self, repo: Path, *, readable_files: tuple[str, ...], editable_files: tuple[str, ...]) -> None:
+    def __init__(
+        self, repo: Path, *, readable_files: tuple[str, ...], editable_files: tuple[str, ...],
+        regression_file: str | None = None,
+    ) -> None:
         self._repo = repo.absolute()
         self._readable = tuple(dict.fromkeys(readable_files))
         self._editable = tuple(dict.fromkeys(editable_files))
+        self._regression_file = regression_file
         for name in dict.fromkeys((*self._readable, *self._editable)):
             resolve_project_file(self._repo, name)
         self._baseline = {name: self._read_optional(name) for name in self._editable}
@@ -69,6 +78,14 @@ class DevelopmentEnvironment:
     @property
     def changed_files(self) -> tuple[str, ...]:
         return tuple(name for name in self._editable if self._read_optional(name) != self._baseline[name])
+
+    def submission_problem(self, changes: tuple[str, ...]) -> str | None:
+        regression = self._regression_file
+        if regression is not None and (regression not in changes or len(changes) < 2):
+            return f"Submit both a production source edit and the generated regression test at {regression}."
+        if not changes:
+            return "Apply a change to an approved file before submitting."
+        return None
 
     def execute(self, action: dict, cwd: str = "") -> dict:
         command = action.get("command") if isinstance(action, dict) else None
@@ -80,26 +97,36 @@ class DevelopmentEnvironment:
         except (ValueError, RecursionError):
             return _result("Expected one JSON object with unique field names.", 1)
         operation = request.get("op") if isinstance(request, dict) else None
-        if not isinstance(operation, str) or operation not in _OP_FIELDS or request.keys() != _OP_FIELDS[operation]:
-            return _result("Use exactly the fields specified for list, read, write or submit.", 1)
+        fields = FILE_OPERATION_FIELDS.get(operation) if isinstance(operation, str) else None
+        if fields is None or request.keys() != fields:
+            return _result("Use exactly the fields specified for the selected file operation.", 1)
         if operation == "list":
             return _result(json.dumps(self.config, ensure_ascii=False))
+        if operation == "search":
+            return self._search(request["query"])
 
+        file_limit = MAX_FILE_BYTES if operation in {"read", "write"} else MAX_SCOPED_FILE_BYTES
         try:
             if operation == "submit":
                 changes = self.changed_files
-                if not changes:
-                    return _result("Apply a change to an approved file before submitting.", 1)
+                if problem := self.submission_problem(changes):
+                    return _result(problem, 1)
                 self._submit(changes)
 
             name = request["path"]
-            allowed = self._readable if operation == "read" else self._editable
+            allowed = self._readable if operation in {"read", "read_lines"} else self._editable
             if not isinstance(name, str) or name not in allowed:
                 return _result("That path is not approved for this operation. Use list to inspect the file scope.", 1)
             target = resolve_project_file(self._repo, name)
             if operation == "read":
                 return _result(_read_text(target))
+            if operation == "read_lines":
+                return _read_lines(target, request["start_line"], request["end_line"])
+            if operation == "replace":
+                return _replace_text(target, request["old"], request["new"])
 
+            if self._regression_file is not None and name != self._regression_file and target.exists():
+                return _result("Use replace_text to edit an existing production file in a bug fix.", 1)
             content = request["content"]
             if not isinstance(content, str):
                 return _result("Write content must be a UTF-8 text string.", 1)
@@ -110,7 +137,7 @@ class DevelopmentEnvironment:
             _replace_file(resolve_project_file(self._repo, name), data)
             return _result(f"Saved {name}.")
         except (OSError, ValueError, RuntimeError):
-            return _result(f"File operation requires a regular scoped UTF-8 file at most {MAX_FILE_BYTES} bytes.", 1)
+            return _result(f"File operation requires a regular scoped UTF-8 file at most {file_limit} bytes.", 1)
 
     def get_template_vars(self, **kwargs) -> dict:
         return {}
@@ -118,16 +145,48 @@ class DevelopmentEnvironment:
     def serialize(self) -> dict:
         return {"info": {"config": {"environment": self.config, "environment_type": type(self).__name__}}}
 
+    def _search(self, query: object) -> dict:
+        if not isinstance(query, str) or not 0 < len(query) <= MAX_SEARCH_QUERY_CHARS or any(
+            char in query for char in "\r\n\0"
+        ):
+            return _result(f"Search requires a single-line literal of 1 to {MAX_SEARCH_QUERY_CHARS} characters.", 1)
+
+        matches = []
+        skipped = 0
+        for name in self._readable[:_MAX_SEARCH_FILES]:
+            try:
+                text = _read_text(resolve_project_file(self._repo, name), limit=MAX_SCOPED_FILE_BYTES)
+            except (OSError, ValueError, RuntimeError):
+                skipped += 1
+                continue
+            for number, line in enumerate(text.splitlines(), start=1):
+                position = line.find(query)
+                if position < 0:
+                    continue
+                excerpt = line[max(0, position - 40):position + len(query) + 60]
+                matches.append(f"{name}:{number}: {excerpt}")
+                if len(matches) == _MAX_SEARCH_RESULTS:
+                    matches.append(f"Search stopped after {_MAX_SEARCH_RESULTS} matches.")
+                    return _result(_bounded_output(matches))
+
+        if not matches:
+            matches.append("No matches.")
+        if skipped:
+            matches.append(f"Skipped {skipped} unavailable files.")
+        if len(self._readable) > _MAX_SEARCH_FILES:
+            matches.append(f"Scanned only the first {_MAX_SEARCH_FILES} approved files.")
+        return _result(_bounded_output(matches))
+
     def _read_optional(self, name: str) -> str | None:
         target = resolve_project_file(self._repo, name)
         try:
-            return _read_text(target)
+            return _read_text(target, limit=MAX_SCOPED_FILE_BYTES)
         except FileNotFoundError:
             return None
 
     @staticmethod
     def _submit(changes: tuple[str, ...]) -> NoReturn:
-        from minisweagent.exceptions import Submitted
+        from sweagent.exceptions import Submitted
 
         submission = "Candidate changes: " + ", ".join(changes)
         raise Submitted({
@@ -142,12 +201,46 @@ def _is_redirected(info: os.stat_result) -> bool:
     return stat.S_ISLNK(info.st_mode) or bool(attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)
 
 
-def _read_text(path: Path) -> str:
+def _read_text(path: Path, *, limit: int = MAX_FILE_BYTES) -> str:
     with path.open("rb") as file:
-        data = file.read(MAX_FILE_BYTES + 1)
-    if len(data) > MAX_FILE_BYTES or b"\0" in data:
+        data = file.read(limit + 1)
+    if len(data) > limit or b"\0" in data:
         raise ValueError("Project text is oversized or contains null bytes.")
     return data.decode("utf-8")
+
+
+def _read_lines(path: Path, start: object, end: object) -> dict:
+    if type(start) is not int or type(end) is not int or not (1 <= start <= end < start + MAX_READ_LINES):
+        return _result(f"Use an inclusive range of 1 to {MAX_READ_LINES} numbered lines.", 1)
+    lines = _read_text(path, limit=MAX_SCOPED_FILE_BYTES).splitlines()
+    if start > len(lines):
+        return _result(f"File has {len(lines)} lines.", 1)
+    return _result(_bounded_output([f"{number}: {line}" for number, line in enumerate(lines[start - 1:end], start)]))
+
+
+def _replace_text(path: Path, old: object, new: object) -> dict:
+    if not isinstance(old, str) or not isinstance(new, str) or not old or max(len(old), len(new)) > MAX_REPLACE_CHARS:
+        return _result(f"Replace requires a nonempty old snippet and snippets up to {MAX_REPLACE_CHARS} characters.", 1)
+    if "\0" in old or "\0" in new:
+        return _result("Replace snippets must not contain null bytes.", 1)
+
+    text = _read_text(path, limit=MAX_SCOPED_FILE_BYTES)
+    if "\r\n" in text and "\n" not in text.replace("\r\n", ""):
+        old = old.replace("\r\n", "\n").replace("\n", "\r\n")
+        new = new.replace("\r\n", "\n").replace("\n", "\r\n")
+    start = text.find(old)
+    if start < 0 or text.find(old, start + 1) >= 0:
+        return _result("The old snippet must match exactly once. Read the relevant lines and include unique context.", 1)
+    data = (text[:start] + new + text[start + len(old):]).encode("utf-8")
+    if len(data) > MAX_SCOPED_FILE_BYTES:
+        return _result(f"The file would exceed {MAX_SCOPED_FILE_BYTES} bytes.", 1)
+    _replace_file(path, data)
+    return _result(f"Updated {path.name}.")
+
+
+def _bounded_output(lines: list[str]) -> str:
+    output = "\n".join(lines)
+    return output if len(output) <= _MAX_READ_OUTPUT_CHARS else output[:_MAX_READ_OUTPUT_CHARS] + "\n[Output truncated.]"
 
 
 def _replace_file(path: Path, data: bytes) -> None:

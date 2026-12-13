@@ -29,9 +29,11 @@ test = ["pytest>=8,<10"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
+include = ["repodev", "repodev.*", "sweagent", "sweagent.*"]
+namespaces = false
 
 [tool.setuptools.package-data]
-minisweagent = ["config/**/*", "LICENSE.md", "py.typed"]
+sweagent = ["LICENSE.md", "py.typed", "config/*.md", "config/*.yaml", "config/*.tcss", "config/benchmarks/*.yaml"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

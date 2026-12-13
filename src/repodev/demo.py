@@ -71,7 +71,7 @@ class ControlledExampleEnvironment:
         if not self.edited:
             return {"output": "Apply the reviewed edit before submitting.", "returncode": 1, "exception_info": ""}
 
-        from minisweagent.exceptions import Submitted
+        from sweagent.exceptions import Submitted
 
         submission = "Reviewed calculator edit applied."
         raise Submitted({

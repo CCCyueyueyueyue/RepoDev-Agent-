@@ -82,3 +82,42 @@
 | 项目 pytest 和依赖检查 | 干净环境 `38 passed`，两个环境的 `pip check` 均通过。 |
 | 安装后 CSV 演示 | 两个环境的演示均为 `verified`，干净环境产物位于 `.repodev/bundled-clean/develop-4k7g2w7e/`。 |
 | 新工具接口 | 使用离线供应商响应走通列表、读取、写入、提交四次调用，4 项独立验收通过。产物位于 `.repodev/tool-interface-offline/develop-jt5dv9zv/`。 |
+
+随后将引擎包名同步为 `sweagent`，更新内部导入、动态注册表、项目调用方和打包资源。项目入口仍为 `repodev.workflow.develop`。38 项测试通过，干净构建的 wheel 安装后 CSV 演示为 `verified`，记录位于 `.repodev/package-rename-demo/develop-0yi48t7p/`。
+
+## 2026-12-07 · 执行引擎包迁移收尾
+
+- 将开发模式的文件工具定义集中到 `repodev/execution/file_tools.py`，由模型工具注册和文件后端校验共同使用。README 和架构文档补充了项目工作流、适配器与上游引擎的目录职责。
+- 将包发现范围限定为 `repodev` 和 `sweagent`。恢复改名时遗漏的 MIT 许可证，用 Git 对象哈希确认内容与改名前一致。
+- 本轮通过独立的 Windows Python 3.11.9 环境安装锁定依赖。源码 pytest 结果为 `38 passed`。
+- 在干净源码副本构建 wheel，核对两个包、引擎配置和 MIT 许可证。安装后 `pip check` 通过，从安装包运行 pytest 同样为 `38 passed`。CSV 与任务跟踪的 Mock 演示分别通过 4 项和 2 项独立验收。`python -m sweagent --help` 在 Windows 终端通过。无控制台时，上游交互提示库会在导入阶段报错。wheel 和验证记录保存在 `.repodev/refactor-verification/`。
+
+## 2026-12-07 · 更换课程演示案例
+
+- 选定 Packaging #885 作为已有仓库的功能开发案例，选定 Click #2939 作为测试工具回归修复案例。README 将 CSV 和任务跟踪示例用于冒烟测试，[开发计划](development_plan.md#仓库级案例)记录固定提交、问题说明与复现方式。
+- 两个仓库的基线与上游参考已在 Windows Python 3.12 运行同一套独立验收。Packaging 基线 3 项预期失败、2 项通过，参考提交 5 项通过。Click 基线 2 项预期失败、2 项通过，参考提交 4 项通过。日志位于 `.repodev/packaging-885/` 和 `.repodev/click-2939/`。这些结果验证案例的可复现性，Agent 端到端结果待测。
+
+## 2026-12-08 · 接入仓库案例执行流程
+
+- 新增内容搜索、按行读取和唯一片段替换。案例入口自动将基线源码设为可编辑，将上游测试设为只读。另用经过审查的补丁摘要，在完整基线副本执行独立验收。
+- Windows Python 3.11.9 验证中，源码 pytest 40 项通过。使用上游参考补丁回放实际工具调用，Packaging 24 次工具调用后通过 5 项独立验收，Click 9 次工具调用后通过 4 项。证据保存在 `.repodev/swe-replay/`，模型来源标记为 `reference-replay`。
+- 两次 DashScope 真实模型尝试在首次请求遇到连接错误，证据保存在 `.repodev/swe-runs/`。自动审批额度限制导致外网重试未执行。两个案例的真实模型验收仍待完成，原冒烟案例保留。
+
+## 2026-12-12 · Phase 4 通用测试执行
+
+- 新增 `repodev.execution.test_runner`。它读取 pytest 的 JUnit XML 和独立验收的 JSON 报告，统一保存用例、失败诊断、退出码、耗时和输出。未执行测试、执行错误和超时各有状态。同一用例在基线与候选副本使用稳定的标识，断言失败与清理错误归入同一用例。
+- Packaging 和 Click 的基线与审查后验收共用该模块。基线核对预期失败的具体用例，失败数相同但用例不符时停止任务并保留报告。
+- Windows Python 3.11.9 下，源码 pytest 为 `49 passed`。Packaging 和 Click 分别复现 3 项和 2 项预期基线失败，随后用已审查的参考补丁经 `verify` 入口复测，分别通过 5 项和 4 项。复测证据位于 `.repodev/test-runner-qa-0d77829a/`，来源标记为 `reference-replay`。
+
+## 2026-12-12 · HumanEval 小样本
+
+- 固定 OpenAI 的原始题目归档和 SHA-256，默认选择 `HumanEval/0` 至 `HumanEval/4`。生成复用 RepoDev-Agent 的模型和工具循环，评分使用独立的上游测试与通用 pytest 执行器。
+- 参考答案先通过 5 项检查。使用 `dashscope/qwen3-coder-flash` 真模型对同一组题每题生成一个候选。审查生成代码并去除逐字重复的题目前缀后，5 题全部通过，子集 `pass@1 = 1.0`。原始模型输出、审查后的补全和逐题评分位于 `.repodev/humaneval/pilot-5-live-2026-12-12/`。
+- 项目全量 pytest 为 `59 passed`。 [运行方式](development_plan.md#humaneval-试跑)
+
+## 2026-12-13 · Phase 4 Bug 修复与生成回归测试
+
+- 新增 `repodev.workflow.fix`。基线需复现失败才会调用模型，提示仅包含失败用例标识及任务描述。提交需包含生产代码修改和新的 pytest 回归文件。已有生产文件使用局部替换，减少无关改动。修复了嵌套副本中 pytest 相对导入路径指向外层配置目录的问题。
+- 在 Click 上用已确认的参考源码补丁和模型首轮生成的回归文件验证流程。2 项生成测试在原版失败、在修复版通过，独立验收为 4/4。证据位于 `.repodev/click-2939/reference-source-model-regression-2026-12-13/`，标记为 `reference-source-and-live-regression`。
+- 真实模型候选验收仍未通过。Packaging 最新候选在集合输入上报错，2 项通过、3 项错误。Click 有一轮只生成回归文件、一轮超时，最新候选在导入时引发 `NameError`。最新实测分别保存在 `.repodev/packaging-885/live-focused-28bc15cc/develop-5f9dq0ef/` 和 `.repodev/click-2939/live-focused-54cf7ac1/develop-wfe8pt4f/`。旧案例保留。
+- Windows Python 3.11.9 下项目全量 pytest 为 `62 passed`，`git diff --check` 通过。

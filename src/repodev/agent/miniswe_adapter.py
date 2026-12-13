@@ -1,4 +1,4 @@
-"""Run a configured mini-SWE-agent and save the evidence from one run."""
+"""Run the bundled sweagent engine and save evidence from one run."""
 
 import json
 import os
@@ -12,7 +12,7 @@ from uuid import uuid4
 from repodev.config import PROVIDER_KEY_ENV, LiveModelSettings
 
 if TYPE_CHECKING:
-    from minisweagent import Environment, Model
+    from sweagent import Environment, Model
 
 
 @dataclass(frozen=True)
@@ -27,14 +27,14 @@ class AgentResult:
 
 
 def prepare_upstream() -> None:
-    """Select project-local configuration before the upstream package is imported."""
+    """Select project-local configuration before importing the engine."""
     project = Path.cwd().resolve()
     config_dir = (project / ".repodev" / "config").resolve()
     if not config_dir.is_relative_to(project):
-        raise ValueError("The mini-SWE-agent configuration directory must be inside the project.")
-    upstream = sys.modules.get("minisweagent")
-    if upstream is not None and upstream.global_config_dir.resolve() != config_dir:
-        raise RuntimeError("Configure mini-SWE-agent with prepare_upstream() before importing it.")
+        raise ValueError("The sweagent configuration directory must be inside the project.")
+    engine = sys.modules.get("sweagent")
+    if engine is not None and engine.global_config_dir.resolve() != config_dir:
+        raise RuntimeError("Configure sweagent with prepare_upstream() before importing it.")
 
     os.environ["MSWEA_GLOBAL_CONFIG_DIR"] = str(config_dir)
     os.environ.setdefault("MSWEA_SILENT_STARTUP", "1")
@@ -42,9 +42,9 @@ def prepare_upstream() -> None:
 
 
 def build_mock_model(commands: tuple[str, ...]) -> "Model":
-    """Reuse the upstream deterministic tool-call model in the offline demo."""
+    """Use the engine's deterministic tool-call model in the offline demo."""
     prepare_upstream()
-    from minisweagent.models.test_models import DeterministicToolcallModel, make_toolcall_output
+    from sweagent.models.test_models import DeterministicToolcallModel, make_toolcall_output
 
     outputs = []
     for index, command in enumerate(commands, start=1):
@@ -65,11 +65,11 @@ def build_live_model(settings: LiveModelSettings, *, max_tokens: int = 512, file
     """Let LiteLLM read its provider's credential from the environment."""
     prepare_upstream()
     os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
-    from minisweagent.models.litellm_model import LitellmModel
+    from sweagent.models.litellm_model import LitellmModel
 
     tool_options = {}
     if file_tools:
-        from repodev.agent.development_model import DEVELOPMENT_TOOLS, parse_development_actions
+        from repodev.execution.file_tools import DEVELOPMENT_TOOLS, parse_development_actions
 
         tool_options = {"tools": DEVELOPMENT_TOOLS, "action_parser": parse_development_actions}
 
@@ -100,10 +100,11 @@ def run_agent(
     trajectory_path: Path,
     task_id: str | None = None,
     step_limit: int = 5,
+    wall_time_limit_seconds: int = 120,
 ) -> AgentResult:
-    """Use the upstream loop with an explicitly supplied execution backend."""
+    """Use the bundled loop with an explicitly supplied execution backend."""
     prepare_upstream()
-    from minisweagent.agents.default import DefaultAgent
+    from sweagent.agents.default import DefaultAgent
 
     task_id = task_id or uuid4().hex
     agent = DefaultAgent(
@@ -116,14 +117,14 @@ def run_agent(
         instance_template="{{ task }}",
         step_limit=step_limit,
         cost_limit=0.25,
-        wall_time_limit_seconds=120,
+        wall_time_limit_seconds=wall_time_limit_seconds,
         output_path=None,
     )
 
     try:
         outcome = agent.run(task)
     except Exception as error:
-        # The upstream trajectory already records failures raised in the loop.
+        # The engine trajectory already records failures raised in the loop.
         outcome = {"exit_status": type(error).__name__, "submission": ""}
 
     trajectory = agent.save(None)
@@ -162,7 +163,7 @@ def _summarize_usage(trajectory: dict[str, Any], model_source: str) -> dict[str,
     ]
     usage = {
         "model_name": info["config"].get("model", {}).get("model_name"),
-        "simulated": model_source == "mock",
+        "simulated": model_source != "live",
         "api_calls": info["model_stats"]["api_calls"],
         "tool_calls": sum(len(extra.get("actions", ())) for extra in extras),
         "estimated_cost_usd": None,

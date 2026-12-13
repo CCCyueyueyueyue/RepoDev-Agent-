@@ -14,7 +14,7 @@ def _execute(environment, operation, **fields):
 
 def test_reads_modifies_creates_and_submits_approved_files(tmp_path):
     prepare_upstream()
-    from minisweagent.exceptions import Submitted
+    from sweagent.exceptions import Submitted
 
     source = tmp_path / "users.py"
     source.write_bytes("NAME = '张三'\r\n".encode())
@@ -78,6 +78,43 @@ def test_detects_reverts_before_submission(tmp_path):
     assert _execute(environment, "write", path="users.py", content="original\r\n")["returncode"] == 0
     assert environment.changed_files == ()
     assert _execute(environment, "submit")["returncode"] != 0
+
+
+def test_search_reads_and_patches_a_file_beyond_the_whole_file_limit(tmp_path):
+    source = tmp_path / "core.py"
+    prefix = b"# an unrelated comment\r\n" * 4000
+    original = b"def draw():\r\n    return 'red'\r\n"
+    source.write_bytes(prefix + original)
+    (tmp_path / "private.py").write_text("def draw(): pass", encoding="utf-8")
+    environment = DevelopmentEnvironment(tmp_path, readable_files=("core.py",), editable_files=("core.py",))
+
+    assert source.stat().st_size > MAX_FILE_BYTES
+    assert _execute(environment, "read", path="core.py")["returncode"] != 0
+    assert _execute(environment, "search", query="def draw")["output"] == "core.py:4001: def draw():"
+    assert _execute(environment, "read_lines", path="core.py", start_line=4001, end_line=4002)["output"] == (
+        "4001: def draw():\n4002:     return 'red'"
+    )
+
+    result = _execute(environment, "replace", path="core.py", old="def draw():\n    return 'red'",
+                      new="def draw():\n    return 'green'")
+    assert result["returncode"] == 0
+    assert source.read_bytes() == prefix + original.replace(b"red", b"green")
+    assert environment.changed_files == ("core.py",)
+
+
+def test_rejects_ambiguous_replacements_and_invalid_line_operations(tmp_path):
+    (tmp_path / "source.py").write_text("aaaa", encoding="utf-8")
+    (tmp_path / "readonly.py").write_text("readonly", encoding="utf-8")
+    environment = DevelopmentEnvironment(
+        tmp_path, readable_files=("source.py", "readonly.py"), editable_files=("source.py",)
+    )
+
+    assert _execute(environment, "replace", path="source.py", old="aaa", new="changed")["returncode"] != 0
+    assert _execute(environment, "replace", path="readonly.py", old="readonly", new="changed")["returncode"] != 0
+    assert _execute(environment, "read_lines", path="source.py", start_line=True, end_line=1)["returncode"] != 0
+    assert _execute(environment, "read_lines", path="source.py", start_line=1, end_line=101)["returncode"] != 0
+    assert _execute(environment, "search", query="two\nlines")["returncode"] != 0
+    assert environment.changed_files == ()
 
 
 def test_project_paths_reject_parent_redirects_and_windows_aliases(tmp_path, monkeypatch):

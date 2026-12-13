@@ -13,7 +13,7 @@ def test_development_model_registers_and_normalizes_file_tools(monkeypatch):
     result = model.query([{"role": "user", "content": "Add the function."}])
 
     assert {tool["function"]["name"] for tool in requests[0]["tools"]} == {
-        "list_files", "read_file", "write_file", "submit_patch",
+        "list_files", "read_file", "search_files", "read_lines", "write_file", "replace_text", "submit_patch",
     }
     assert requests[0]["model"] == "dashscope/qwen3-coder-flash"
     action = result["extra"]["actions"][0]
@@ -40,7 +40,7 @@ def test_default_model_still_uses_bash_tool(monkeypatch):
 def test_development_model_records_invalid_tool_responses(monkeypatch, name, arguments, expected):
     model = build_live_model(LiveModelSettings("dashscope/qwen3-coder-flash"), file_tools=True)
     model.config.format_error_template = "{{ finish_reason }}: {{ error }}"
-    from minisweagent.exceptions import FormatError
+    from sweagent.exceptions import FormatError
 
     _stub_completion(monkeypatch, name, arguments)
 
@@ -54,7 +54,7 @@ def test_development_model_records_invalid_tool_responses(monkeypatch, name, arg
 
 
 def _stub_completion(monkeypatch, name, arguments):
-    from minisweagent.models.litellm_model import litellm
+    from sweagent.models.litellm_model import litellm
 
     tools = [] if name is None else [{
         "id": "call-1",

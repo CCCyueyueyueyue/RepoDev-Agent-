@@ -1,1 +1,1 @@
-"""Adapters for the project's agent execution engine."""
+"""Project integration with the execution loop provided by sweagent."""

@@ -5,6 +5,7 @@ import json
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 from uuid import uuid4
 
@@ -19,7 +20,7 @@ from repodev.examples.csv_export import (
     csv_mock_commands,
     verify_csv_example,
 )
-from repodev.execution.development_environment import DevelopmentEnvironment, MAX_FILE_BYTES, resolve_project_file
+from repodev.execution.development_environment import DevelopmentEnvironment, MAX_SCOPED_FILE_BYTES, resolve_project_file
 from repodev.execution.local import git_command, initialize_git, process_environment, run_command
 from repodev.planning.requirements import analyze_requirements
 from repodev.tracking.task_tracker import TaskTracker
@@ -33,6 +34,9 @@ def run_development(
     request: str | None = None,
     edit_files: tuple[str, ...] = (),
     read_files: tuple[str, ...] = (),
+    baseline_verifier: Callable[[Path], dict] | None = None,
+    step_limit: int = 9,
+    regression_file: str | None = None,
 ) -> dict:
     """Execute Development Mode on a dedicated example or explicitly scoped Python files."""
     example = source_repo is None
@@ -40,11 +44,13 @@ def run_development(
         raise ValueError("Use --repo with --task, --edit-file, and --read-file.")
     if not example and (not live or request is None or not edit_files):
         raise ValueError("A repository task requires --live, --task, and at least one --edit-file.")
+    if regression_file is not None and (baseline_verifier is None or regression_file not in edit_files):
+        raise ValueError("A repair requires a test baseline and an editable regression test path.")
 
     brief = analyze_requirements(request if request is not None else CSV_REQUEST)
     brief_data = brief.snapshot()
     editable = EDITABLE_FILES if example else tuple(dict.fromkeys(edit_files))
-    readable = READABLE_FILES if example else tuple(dict.fromkeys((*read_files, *editable)))
+    readable = READABLE_FILES if example else tuple(dict.fromkeys((*editable, *read_files)))
     git = git_command()
     env = process_environment()
     prepare_upstream()
@@ -69,7 +75,9 @@ def run_development(
                 raise NotADirectoryError(original)
             tracked_files = _snapshot_sources(original, repo, readable, read_files)
             context = collect_context(original)
-        environment = DevelopmentEnvironment(repo, readable_files=readable, editable_files=editable)
+        environment = DevelopmentEnvironment(
+            repo, readable_files=readable, editable_files=editable, regression_file=regression_file,
+        )
         _write_json(run_dir / "requirements.json", {"task_id": task_id, **brief_data})
         _write_json(run_dir / "context.json", {
             "task_id": task_id,
@@ -80,10 +88,19 @@ def run_development(
 
     with tracker.step("establish_baseline"):
         initialize_git(repo, tracked_files, git, env)
-        baseline = verify_csv_example(repo) if example else {"status": "not_run", "reason": "Source snapshot only."}
+        if example:
+            baseline = verify_csv_example(repo)
+        elif baseline_verifier is not None:
+            baseline = baseline_verifier(repo)
+        else:
+            baseline = {"status": "not_run", "reason": "Source snapshot only."}
         if example and (baseline["status"] != "failed" or baseline["returncode"] != 1):
             raise RuntimeError("The original CSV fixture did not show the expected feature failures.")
         _write_json(run_dir / "baseline.json", baseline)
+        if regression_file is not None and (
+            baseline["status"] not in {"failed", "expected_failures"} or baseline["returncode"] != 1
+        ):
+            raise RuntimeError(f"The baseline did not reproduce a test failure. See {run_dir / 'baseline.json'}.")
     tracker.update("establish_baseline", "completed", evidence="Git source snapshot and baseline.json")
 
     with tracker.step("implement"):
@@ -92,14 +109,15 @@ def run_development(
         else:
             model = build_mock_model(csv_mock_commands())
         result = run_agent(
-            task=_agent_task(brief_data, context.render()),
+            task=_agent_task(brief_data, context.render(), baseline, regression_file),
             model=model,
             environment=environment,
             model_source="live" if live else "mock",
             execution_backend="scoped-development-copy",
             trajectory_path=run_dir / "trajectory.json",
             task_id=task_id,
-            step_limit=9,
+            step_limit=step_limit,
+            wall_time_limit_seconds=240 if baseline_verifier is not None else 120,
         )
         changed_files = environment.changed_files
         added_files = [path for path in changed_files if path not in tracked_files]
@@ -108,10 +126,12 @@ def run_development(
         diff = run_command(git + ["diff", "--no-ext-diff", "--no-textconv", "--no-color", "HEAD"], repo, env, check=True)
         diff_path = run_dir / "changes.patch"
         diff_path.write_text(diff.stdout, encoding="utf-8", newline="\n")
-        submitted_patch = result.exit_status == "Submitted" and bool(changed_files and diff.stdout)
-    tracker.update("implement", "completed" if submitted_patch else "failed", evidence=f"Agent exit {result.exit_status}; see changes.patch.")
+        submission_problem = environment.submission_problem(changed_files)
+        submitted_patch = result.exit_status == "Submitted" and submission_problem is None and bool(diff.stdout)
+    submission_note = submission_problem or f"Agent exit {result.exit_status}; see changes.patch."
+    tracker.update("implement", "completed" if submitted_patch else "failed", evidence=submission_note)
 
-    verification = {"status": "not_run", "reason": "The Agent did not submit a patch."}
+    verification = {"status": "not_run", "reason": "See the implementation step for the incomplete submission."}
     if submitted_patch and example:
         with tracker.step("verify"):
             verification = verify_csv_example(repo)
@@ -134,6 +154,8 @@ def run_development(
         "run_dir": str(run_dir),
         "status": status,
         "model_source": result.model_source,
+        "mode": "bug_fix" if regression_file is not None else "development",
+        "regression_file": regression_file,
         "usage": result.usage,
         "agent_exit_status": result.exit_status,
         "changed_files": list(changed_files),
@@ -158,8 +180,8 @@ def _snapshot_sources(original: Path, copy: Path, files: tuple[str, ...], requir
                 raise FileNotFoundError(relative)
             continue
         with source.open("rb") as file:
-            data = file.read(MAX_FILE_BYTES + 1)
-        if len(data) > MAX_FILE_BYTES:
+            data = file.read(MAX_SCOPED_FILE_BYTES + 1)
+        if len(data) > MAX_SCOPED_FILE_BYTES:
             raise ValueError(f"Selected source is too large: {relative}")
         data.decode("utf-8")
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -170,15 +192,27 @@ def _snapshot_sources(original: Path, copy: Path, files: tuple[str, ...], requir
     return tuple(existing)
 
 
-def _agent_task(brief: dict, context: str) -> str:
+def _agent_task(brief: dict, context: str, baseline: dict, regression_file: str | None) -> str:
     criteria = "\n".join(f"- {criterion['expected']}" for criterion in brief["acceptance_criteria"])
+    repair = ""
+    if regression_file is not None:
+        failed = [case["id"] for case in baseline.get("cases", ()) if case["status"] == "failed"]
+        failures = "\n".join(f"- {case_id}" for case_id in failed[:12])
+        repair = (
+            f"Fix the reproduced bug and write a new pytest regression module at {regression_file}. "
+            "Use replace_text for existing production files. "
+            "Use public behavior in the regression. It should fail on the original code and pass after the repair. "
+            "Leave existing tests intact. Submit both the source fix and the regression test. "
+            f"The baseline reported {len(failed)} failing tests.\n{failures}\n\n"
+        )
     return (
-        "Develop the requested feature in the approved repository copy. Inspect the file list and relevant source "
-        "before editing. Preserve existing APIs unless the request changes them. Use exactly one file tool per "
-        "response. Call list_files for the scope, read_file for the related sources, write_file with the complete "
-        "updated text, and submit_patch when done. "
-        "Use actual paths returned by list. Submit only after applying your change. "
+        "Implement the requested change in the approved repository copy. Preserve existing public behavior "
+        "that the request does not change. Use exactly one file tool per response. Use search_files to locate "
+        "symbols with literal queries and read_lines to inspect the relevant code and tests. Use replace_text to edit an exact "
+        "unique snippet, including its indentation, or write_file to create a short new file. Check each tool "
+        "result, inspect your changes, and call submit_patch when done. "
         "Tests run independently after review.\n\n"
+        f"{repair}"
         f"Request:\n{brief['request']}\n\nAcceptance criteria:\n{criteria}\n\n"
         f"Repository context (style and project details only):\n{context}"
     )

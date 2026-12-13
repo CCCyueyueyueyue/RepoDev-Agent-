@@ -6,12 +6,12 @@
 
 | 项目 | 核对结果 | 首期决策 |
 | --- | --- | --- |
-| mini-SWE-agent | 源码基线 `2.4.6`，Python `>=3.10`，MIT。源码直接依赖 PyYAML、Jinja2、Pydantic 2、LiteLLM、Typer 和 `datasets` 等。见 [执行引擎许可证](../src/minisweagent/LICENSE.md)。 | `RepoDev-Agent` 在 Python 3.11 中打包 `src/minisweagent/`，并通过源码接口配置文件工具。 |
+| mini-SWE-agent | 源码基线 `2.4.6`，Python `>=3.10`，MIT。源码直接依赖 PyYAML、Jinja2、Pydantic 2、LiteLLM、Typer 和 `datasets` 等。 | `RepoDev-Agent` 在 Python 3.11 中打包 `src/sweagent/`，并通过引擎接口配置文件工具。 |
 | OpenHands Software Agent SDK | 最新稳定发布 `v1.63.1`，提交 `722e5d403cf75d4e032b79296cfaf178f8678a93`，`openhands-sdk` 发布包要求 Python `>=3.12`。MIT。直接依赖包含 LiteLLM、Pydantic、FastMCP、ACP 及 Bash 语法解析组件。见 [发布页](https://github.com/OpenHands/software-agent-sdk/releases/tag/v1.63.1)、[PyPI](https://pypi.org/project/openhands-sdk/1.63.1/)、[依赖声明](https://github.com/OpenHands/software-agent-sdk/blob/v1.63.1/openhands-sdk/pyproject.toml) 和 [许可证](https://github.com/OpenHands/software-agent-sdk/blob/v1.63.1/LICENSE)。 | 本机 Python 3.11.1 低于发布要求。Phase 2 实现必要的轻量功能，参考 OpenHands 的组件边界和状态设计。 |
 
 基础运行依赖与 pytest 一起记录在 Windows Python 3.11 锁文件中。SWE-bench Harness 和其他评测依赖在 Phase 7 的隔离环境固定。见 [项目打包配置](../pyproject.toml)。
 
-执行引擎的版权和许可随源码打包，源码扩展通过 Git 变更记录追踪。见 [执行引擎许可证](../src/minisweagent/LICENSE.md)。
+执行引擎的源码扩展通过 Git 变更记录追踪。源码和 wheel 均随附原版 [MIT 许可证](../src/sweagent/LICENSE.md)。
 
 ## OpenHands 组件与适配决策
 
